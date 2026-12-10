@@ -1,0 +1,77 @@
+name: VibeHub
+description: Summarize the AI context (prompts, model, AI-touched files) behind each pull request, and optionally capture commits to VibeHub.
+author: VibeHub
+branding:
+  icon: upload-cloud
+  color: purple
+
+inputs:
+  mode:
+    description: >-
+      "pr-context" posts one AI-context comment per PR from git notes (no VibeHub account needed).
+      "capture" sends commits to VibeHub (needs vibehub-token). "auto" (default) picks pr-context for
+      an open pull_request event and capture otherwise.
+    required: false
+    default: auto
+  github-token:
+    description: Token used to comment on the PR (pr-context). Needs pull-requests write.
+    required: false
+    default: ${{ github.token }}
+  require-context:
+    description: pr-context only. "true" fails the check when a commit in the PR has no AI context.
+    required: false
+    default: "false"
+  show-prompts:
+    description: pr-context only. "auto" (default) shows prompts on private repos and hides them on public ones; "true" / "false" to force.
+    required: false
+    default: auto
+  comment:
+    description: pr-context only. "false" writes the summary to the job summary only.
+    required: false
+    default: "true"
+  vibehub-token:
+    description: VibeHub API token (vbh_…) for capture mode. Store it as a repository secret, e.g. secrets.VIBEHUB_TOKEN.
+    required: false
+    default: ""
+  api-url:
+    description: VibeHub base URL. Change it only for a self-hosted instance.
+    required: false
+    default: https://www.vibehub.co
+  project-id:
+    description: VibeHub project id to capture into. Takes precedence over project-name.
+    required: false
+    default: ""
+  project-name:
+    description: Project to create or reuse by name when project-id is empty. Defaults to the repository name.
+    required: false
+    default: ""
+  transcripts:
+    description: >-
+      Glob(s), comma- or newline-separated, for transcript files committed to the repo. A commit
+      gets the transcripts it added or changed. Only .json and .jsonl files are read.
+    required: false
+    default: .vibehub/**
+  source:
+    description: Conversation source recorded when a transcript file does not set its own.
+    required: false
+    default: other
+  replace:
+    description: Set to "true" to overwrite commits VibeHub already has (drops their stored transcript).
+    required: false
+    default: "false"
+
+outputs:
+  with-context:
+    description: pr-context — number of PR commits that have AI context.
+  missing:
+    description: pr-context — comma-separated SHAs with no AI context.
+  project-id:
+    description: The VibeHub project the commits were captured into.
+  captured:
+    description: Number of commits sent to VibeHub (including ones it already had).
+  shas:
+    description: Comma-separated SHAs that were captured.
+
+runs:
+  using: node24
+  main: index.mjs
