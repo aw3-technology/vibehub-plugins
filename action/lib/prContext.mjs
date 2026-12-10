@@ -73,7 +73,13 @@ export async function runPrContext({
   const headRepo = pr.head?.repo?.clone_url;
   if (headRepo && headRepo !== pr.base?.repo?.clone_url) {
     await tryGit(git, ["fetch", "-q", headRepo, `+${NOTES_REF}:refs/notes/vibehub-fork`]);
+    // A notes merge that has to create a commit needs a committer identity,
+    // which runners don't have; without one the merge failed silently.
     await tryGit(git, [
+      "-c",
+      "user.name=vibehub",
+      "-c",
+      "user.email=vibehub@users.noreply.github.com",
       "notes",
       `--ref=${NOTES_REF}`,
       "merge",
@@ -88,6 +94,8 @@ export async function runPrContext({
 
   const out =
     (await git([
+      "-c",
+      "core.quotePath=false",
       "log",
       "--no-merges",
       "--reverse",
@@ -101,7 +109,10 @@ export async function runPrContext({
     const lines = chunk.split("\n").filter(Boolean);
     if (!lines.length) continue;
     const [sha, subject] = lines[0].split("\x1f");
-    let note = parseNote(await tryGit(git, ["notes", `--ref=${NOTES_REF}`, "show", sha]));
+    let note =
+      parseNote(await tryGit(git, ["notes", `--ref=${NOTES_REF}`, "show", sha])) ||
+      // Belt and braces for fork PRs if the notes merge above didn't happen.
+      parseNote(await tryGit(git, ["notes", "--ref=refs/notes/vibehub-fork", "show", sha]));
     if (note && !showPrompts) note = stripPrompts(note);
     commits.push({ sha, subject: subject || "", files: lines.slice(1), note });
   }
@@ -152,7 +163,12 @@ async function findComment(github, repo, number) {
       `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`
     );
     if (!Array.isArray(list) || !list.length) return null;
-    const hit = list.find((c) => typeof c.body === "string" && c.body.includes(PR_COMMENT_MARKER));
+    // Only our own (bot-authored) comment: anyone can paste the marker, and
+    // editing their comment would fail (403) or overwrite what they wrote.
+    const hit = list.find(
+      (c) =>
+        c.user?.type === "Bot" && typeof c.body === "string" && c.body.includes(PR_COMMENT_MARKER)
+    );
     if (hit) return hit;
     if (list.length < 100) return null;
   }

@@ -156,7 +156,9 @@ const RULES = [
     // The key runs are bounded ({0,64}): unbounded ones backtrack
     // quadratically on long runs like TOKENTOKEN… with no `=` (ReDoS).
     type: "secret_assignment",
-    re: /^(\s*(?:export\s+)?[A-Z0-9_]{0,64}(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CLIENT_?SECRET)[A-Z0-9_]{0,64}\s*=\s*["']?)([^\s"'`$(){}]{8,})/gm,
+    // Optional prefix for tool output: `grep -rn` (`.env.local:3:`), `grep -r`
+    // (`.env:`), and line-numbered reads (`  12\t`, `  12→`).
+    re: /^(\s*(?:[^\s:=]+:(?:\d+[:-])?|\d+(?:\t|→|:)\s*)?(?:export\s+)?[A-Z0-9_]{0,64}(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CLIENT_?SECRET)[A-Z0-9_]{0,64}\s*=\s*["']?)([^\s"'`$(){}]{8,})/gm,
     group: 2,
     skip: isPlaceholderValue,
   },

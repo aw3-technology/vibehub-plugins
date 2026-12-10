@@ -93,7 +93,7 @@ does nothing otherwise. Any other event (e.g. `workflow_dispatch`) captures
 | `mode`            | `auto`                   | `pr-context`, `capture`, or `auto` (pr-context for open PRs, capture otherwise).                                     |
 | `github-token`    | `${{ github.token }}`    | pr-context: token used to comment. Needs `pull-requests: write`.                                                     |
 | `require-context` | `false`                  | pr-context: `true` fails the check when a PR commit has no AI context.                                               |
-| `show-prompts`    | `auto`                   | pr-context: prompts are shown on private repos and hidden on public ones; `true`/`false` to force.                   |
+| `show-prompts`    | `auto`                   | pr-context: prompts are shown on private repos and hidden on public ones; `true`/`false` to force. This hides them in the comment only: on a public repo pushed notes are readable by anyone, so `vb pr-context install` won't auto-push them there without `--allow-public`. |
 | `comment`         | `true`                   | pr-context: `false` writes only the job summary.                                                                     |
 | `vibehub-token` | (capture mode)           | API token, e.g. `${{ secrets.VIBEHUB_TOKEN }}`.                                                                      |
 | `api-url`       | `https://www.vibehub.co` | Change only for a self-hosted instance.                                                                              |

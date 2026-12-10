@@ -266,10 +266,25 @@ export function matchSessionsToCommits(sessions, commits, roots = []) {
     if (call) {
       const lo = call.callTs - CALL_SLOP_MS;
       const hi = call.resultTs + CALL_SLOP_MS;
-      hit = commits.filter((c) => c.committedAt >= lo && c.committedAt <= hi);
-      if (!hit.length) {
-        const segLo = (seg.startedAt ?? call.callTs) - 60_000;
-        for (const tok of call.sha ? [call.sha] : call.candidates) {
+      const segLo = (seg.startedAt ?? call.callTs) - 60_000;
+      if (call.sha) {
+        // git printed the sha: that is the commit, even if another session's
+        // commit landed inside this call's window (parallel sessions).
+        hit = byPrefix(call.sha).filter(
+          (c) => c.committedAt >= segLo && c.committedAt <= hi + 60_000
+        );
+      } else {
+        hit = commits.filter((c) => c.committedAt >= lo && c.committedAt <= hi);
+        // Several commits in one window (another session committed while this
+        // call ran): keep the ones touching files this segment edited, if any.
+        if (hit.length > 1 && seg.edited.length) {
+          const rel = seg.edited.map((p) => relativeTo([...roots, session.cwd].filter(Boolean), p));
+          const own = hit.filter((c) => overlap(rel, c.files) > 0);
+          if (own.length) hit = own;
+        }
+      }
+      if (!hit.length && !call.sha) {
+        for (const tok of call.candidates) {
           for (const c of byPrefix(tok)) {
             if (c.committedAt >= segLo && c.committedAt <= hi + 60_000) hit.push(c);
           }
@@ -289,6 +304,7 @@ export function matchSessionsToCommits(sessions, commits, roots = []) {
     let best = null;
     for (const c of commits) {
       if (links.get(c.sha)?.confidence === "exact") continue;
+      if (c.mine === false) continue;
       const dt = c.committedAt - seg.lastEditAt;
       if (dt < -CALL_SLOP_MS || dt > INFER_WINDOW_MS) continue;
       const shared = overlap(rel, c.files);
@@ -329,6 +345,14 @@ export function cleanPrompt(text) {
     .trim();
 }
 
+// Scrub first, then clip: clipping first can cut a private key's END line or a
+// long token below its pattern's minimum, and then nothing matches. The
+// generous pre-cap only bounds the regex work on huge tool output.
+const SCRUB_INPUT_CAP = 256 * 1024;
+function scrubThenClip(text, max, report) {
+  return clip(scrub(String(text ?? "").slice(0, SCRUB_INPUT_CAP), report), max);
+}
+
 function toolLabel(ev) {
   const i = ev.input || {};
   if (ev.name === "Bash") return `$ ${clip(i.command || "", 300)}`;
@@ -351,12 +375,18 @@ export function buildNote({
   const report = { total: 0, counts: {} };
   const prompts = segment.events
     .filter((e) => e.kind === "prompt")
-    .map((e) => scrub(clip(cleanPrompt(e.text), MAX_PROMPT_CHARS), report))
+    .map((e) => scrubThenClip(cleanPrompt(e.text), MAX_PROMPT_CHARS, report))
     .filter(Boolean);
   const tools = {};
   for (const e of segment.events) if (e.kind === "tool") tools[e.name] = (tools[e.name] || 0) + 1;
+  // Paths outside the repo (memory files, ~/.ssh/…) keep their home folder
+  // otherwise, so they go through the same scrubber as everything else.
   const edited = [
-    ...new Set(segment.edited.map((p) => relativeTo([...roots, session.cwd].filter(Boolean), p))),
+    ...new Set(
+      segment.edited.map((p) =>
+        scrub(relativeTo([...roots, session.cwd].filter(Boolean), p), report)
+      )
+    ),
   ];
   const models = [...new Set(segment.events.map((e) => e.model).filter(Boolean))];
   const messages = [];
@@ -369,7 +399,7 @@ export function buildNote({
       messages.push({ role: "tool", content: `[tool result] ${e.text}` });
     else continue;
     const m = messages[messages.length - 1];
-    m.content = scrub(clip(m.content, MAX_MESSAGE_CHARS), report);
+    m.content = scrubThenClip(m.content, MAX_MESSAGE_CHARS, report);
     m.timestamp = new Date(e.ts).toISOString();
   }
   const note = {
@@ -447,17 +477,22 @@ export function segmentFromMessages(messages) {
 
 /* ---------------------------- PR comment ------------------------------ */
 
-function mdCell(s) {
+// Prompt text must not ping people or link issues from the PR comment: a
+// zero-width joiner after @ and # stops GitHub's @mention and #123 parsing.
+function defuse(s) {
   return String(s ?? "")
-    .replace(/\r?\n+/g, " ")
-    .replace(/\|/g, "\\|")
     .replace(/</g, "&lt;")
+    .replace(/([@#])(?=[A-Za-z0-9_-])/g, "$1\u200d");
+}
+
+function mdCell(s) {
+  return defuse(String(s ?? "").replace(/\r?\n+/g, " "))
+    .replace(/\|/g, "\\|")
     .trim();
 }
 
 function quoteBlock(s) {
-  return String(s ?? "")
-    .replace(/</g, "&lt;")
+  return defuse(s)
     .split("\n")
     .map((l) => `> ${l}`)
     .join("\n");
